@@ -125,28 +125,38 @@ class VehicleComparisonItem(BaseModel):
 
     powertrain_weight: float
     powertrain_diff: float
+    powertrain_ratio: float
     battery_system_weight: float
     battery_system_diff: float
+    battery_system_ratio: float
     intelligent_config_weight: float
     intelligent_config_diff: float
+    intelligent_config_ratio: float
     body_chassis_reinforce_weight: float
     body_chassis_reinforce_diff: float
+    body_chassis_reinforce_ratio: float
     sound_insulation_weight: float
     sound_insulation_diff: float
+    sound_insulation_ratio: float
     suspension_brake_weight: float
     suspension_brake_diff: float
+    suspension_brake_ratio: float
     interior_comfort_weight: float
     interior_comfort_diff: float
+    interior_comfort_ratio: float
     other_weight: float
     other_diff: float
+    other_ratio: float
 
 
 class VehicleComparisonResponse(BaseModel):
-    fuel_version: VehicleComparisonItem
-    ev_version: VehicleComparisonItem
+    vehicle1: VehicleComparisonItem
+    vehicle2: VehicleComparisonItem
     weight_diff_summary: Dict[str, float]
     biggest_diff_item: str
     biggest_diff_value: float
+    comparison_type: str
+    base_vehicle_is_vehicle1: bool
 
 
 class CategoryStatsItem(BaseModel):

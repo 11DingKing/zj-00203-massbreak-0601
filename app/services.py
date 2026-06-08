@@ -77,72 +77,90 @@ def compare_fuel_ev_by_brand_model(
     fuel_wc = fuel_vehicle.weight_component
     ev_wc = ev_vehicle.weight_component
 
-    weight_diff = ev_vehicle.curb_weight - fuel_vehicle.curb_weight
+    base_vehicle = fuel_vehicle
+    compare_vehicle = ev_vehicle
+    base_wc = fuel_wc
+    compare_wc = ev_wc
 
     def create_comparison_item(
         vehicle: models.Vehicle,
         wc: models.WeightComponent,
         base_vehicle: models.Vehicle,
         base_wc: models.WeightComponent,
-        is_fuel: bool
+        is_base: bool
     ) -> schemas.VehicleComparisonItem:
+        def calc_ratio(weight: float) -> float:
+            return round(weight / vehicle.curb_weight * 100, 2) if vehicle.curb_weight > 0 else 0
+
         return schemas.VehicleComparisonItem(
             name=f"{vehicle.brand} {vehicle.model}",
             power_type=vehicle.power_type,
             curb_weight=vehicle.curb_weight,
-            weight_diff=vehicle.curb_weight - base_vehicle.curb_weight if not is_fuel else 0,
+            weight_diff=0 if is_base else vehicle.curb_weight - base_vehicle.curb_weight,
 
             powertrain_weight=wc.powertrain_weight,
-            powertrain_diff=wc.powertrain_weight - base_wc.powertrain_weight,
+            powertrain_diff=0 if is_base else wc.powertrain_weight - base_wc.powertrain_weight,
+            powertrain_ratio=calc_ratio(wc.powertrain_weight),
             battery_system_weight=wc.battery_system_weight,
-            battery_system_diff=wc.battery_system_weight - base_wc.battery_system_weight,
+            battery_system_diff=0 if is_base else wc.battery_system_weight - base_wc.battery_system_weight,
+            battery_system_ratio=calc_ratio(wc.battery_system_weight),
             intelligent_config_weight=wc.intelligent_config_weight,
-            intelligent_config_diff=wc.intelligent_config_weight - base_wc.intelligent_config_weight,
+            intelligent_config_diff=0 if is_base else wc.intelligent_config_weight - base_wc.intelligent_config_weight,
+            intelligent_config_ratio=calc_ratio(wc.intelligent_config_weight),
             body_chassis_reinforce_weight=wc.body_chassis_reinforce_weight,
-            body_chassis_reinforce_diff=wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
+            body_chassis_reinforce_diff=0 if is_base else wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
+            body_chassis_reinforce_ratio=calc_ratio(wc.body_chassis_reinforce_weight),
             sound_insulation_weight=wc.sound_insulation_weight,
-            sound_insulation_diff=wc.sound_insulation_weight - base_wc.sound_insulation_weight,
+            sound_insulation_diff=0 if is_base else wc.sound_insulation_weight - base_wc.sound_insulation_weight,
+            sound_insulation_ratio=calc_ratio(wc.sound_insulation_weight),
             suspension_brake_weight=wc.suspension_brake_weight,
-            suspension_brake_diff=wc.suspension_brake_weight - base_wc.suspension_brake_weight,
+            suspension_brake_diff=0 if is_base else wc.suspension_brake_weight - base_wc.suspension_brake_weight,
+            suspension_brake_ratio=calc_ratio(wc.suspension_brake_weight),
             interior_comfort_weight=wc.interior_comfort_weight,
-            interior_comfort_diff=wc.interior_comfort_weight - base_wc.interior_comfort_weight,
+            interior_comfort_diff=0 if is_base else wc.interior_comfort_weight - base_wc.interior_comfort_weight,
+            interior_comfort_ratio=calc_ratio(wc.interior_comfort_weight),
             other_weight=wc.other_weight,
-            other_diff=wc.other_weight - base_wc.other_weight
+            other_diff=0 if is_base else wc.other_weight - base_wc.other_weight,
+            other_ratio=calc_ratio(wc.other_weight)
         )
 
-    fuel_item = create_comparison_item(fuel_vehicle, fuel_wc, fuel_vehicle, fuel_wc, True)
-    ev_item = create_comparison_item(ev_vehicle, ev_wc, fuel_vehicle, fuel_wc, False)
+    vehicle1_item = create_comparison_item(base_vehicle, base_wc, base_vehicle, base_wc, True)
+    vehicle2_item = create_comparison_item(compare_vehicle, compare_wc, base_vehicle, base_wc, False)
 
     weight_diff_summary = {
-        "动力系统差": ev_wc.powertrain_weight - fuel_wc.powertrain_weight,
-        "动力电池差": ev_wc.battery_system_weight - fuel_wc.battery_system_weight,
-        "智能化配置差": ev_wc.intelligent_config_weight - fuel_wc.intelligent_config_weight,
-        "车身底盘强化差": ev_wc.body_chassis_reinforce_weight - fuel_wc.body_chassis_reinforce_weight,
-        "隔音舒适件差": ev_wc.sound_insulation_weight - fuel_wc.sound_insulation_weight,
-        "悬挂制动差": ev_wc.suspension_brake_weight - fuel_wc.suspension_brake_weight,
-        "内饰舒适差": ev_wc.interior_comfort_weight - fuel_wc.interior_comfort_weight,
-        "其他差": ev_wc.other_weight - fuel_wc.other_weight,
+        "动力系统差": compare_wc.powertrain_weight - base_wc.powertrain_weight,
+        "动力电池差": compare_wc.battery_system_weight - base_wc.battery_system_weight,
+        "智能化配置差": compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight,
+        "车身底盘强化差": compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
+        "隔音舒适件差": compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight,
+        "悬挂制动差": compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight,
+        "内饰舒适差": compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight,
+        "其他差": compare_wc.other_weight - base_wc.other_weight,
     }
 
     diff_items = [
-        ("动力电池系统", ev_wc.battery_system_weight - fuel_wc.battery_system_weight),
-        ("动力系统", ev_wc.powertrain_weight - fuel_wc.powertrain_weight),
-        ("智能化配置", ev_wc.intelligent_config_weight - fuel_wc.intelligent_config_weight),
-        ("车身与底盘强化", ev_wc.body_chassis_reinforce_weight - fuel_wc.body_chassis_reinforce_weight),
-        ("隔音舒适件", ev_wc.sound_insulation_weight - fuel_wc.sound_insulation_weight),
-        ("悬挂与制动系统", ev_wc.suspension_brake_weight - fuel_wc.suspension_brake_weight),
-        ("内饰舒适性配置", ev_wc.interior_comfort_weight - fuel_wc.interior_comfort_weight),
-        ("其他", ev_wc.other_weight - fuel_wc.other_weight),
+        ("动力电池系统", compare_wc.battery_system_weight - base_wc.battery_system_weight),
+        ("动力系统", compare_wc.powertrain_weight - base_wc.powertrain_weight),
+        ("智能化配置", compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight),
+        ("车身与底盘强化", compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight),
+        ("隔音舒适件", compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight),
+        ("悬挂与制动系统", compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight),
+        ("内饰舒适性配置", compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight),
+        ("其他", compare_wc.other_weight - base_wc.other_weight),
     ]
     diff_items.sort(key=lambda x: abs(x[1]), reverse=True)
     biggest_diff_item, biggest_diff_value = diff_items[0]
 
+    comparison_type = f"{base_vehicle.power_type.value}_vs_{compare_vehicle.power_type.value}"
+
     return schemas.VehicleComparisonResponse(
-        fuel_version=fuel_item,
-        ev_version=ev_item,
+        vehicle1=vehicle1_item,
+        vehicle2=vehicle2_item,
         weight_diff_summary=weight_diff_summary,
         biggest_diff_item=biggest_diff_item,
-        biggest_diff_value=biggest_diff_value
+        biggest_diff_value=biggest_diff_value,
+        comparison_type=comparison_type,
+        base_vehicle_is_vehicle1=True
     )
 
 
@@ -159,76 +177,90 @@ def compare_vehicles_by_ids(
     if not vehicle1.weight_component or not vehicle2.weight_component:
         return None
 
-    fuel_vehicle = vehicle1 if vehicle1.power_type == PowerType.FUEL else vehicle2
-    ev_vehicle = vehicle2 if vehicle1.power_type == PowerType.FUEL else vehicle1
-
-    fuel_wc = fuel_vehicle.weight_component
-    ev_wc = ev_vehicle.weight_component
+    base_vehicle = vehicle1
+    compare_vehicle = vehicle2
+    base_wc = base_vehicle.weight_component
+    compare_wc = compare_vehicle.weight_component
 
     def create_comparison_item(
         vehicle: models.Vehicle,
         wc: models.WeightComponent,
         base_vehicle: models.Vehicle,
         base_wc: models.WeightComponent,
-        is_fuel: bool
+        is_base: bool
     ) -> schemas.VehicleComparisonItem:
+        def calc_ratio(weight: float) -> float:
+            return round(weight / vehicle.curb_weight * 100, 2) if vehicle.curb_weight > 0 else 0
+
         return schemas.VehicleComparisonItem(
             name=f"{vehicle.brand} {vehicle.model}",
             power_type=vehicle.power_type,
             curb_weight=vehicle.curb_weight,
-            weight_diff=vehicle.curb_weight - base_vehicle.curb_weight if not is_fuel else 0,
+            weight_diff=0 if is_base else vehicle.curb_weight - base_vehicle.curb_weight,
 
             powertrain_weight=wc.powertrain_weight,
-            powertrain_diff=wc.powertrain_weight - base_wc.powertrain_weight,
+            powertrain_diff=0 if is_base else wc.powertrain_weight - base_wc.powertrain_weight,
+            powertrain_ratio=calc_ratio(wc.powertrain_weight),
             battery_system_weight=wc.battery_system_weight,
-            battery_system_diff=wc.battery_system_weight - base_wc.battery_system_weight,
+            battery_system_diff=0 if is_base else wc.battery_system_weight - base_wc.battery_system_weight,
+            battery_system_ratio=calc_ratio(wc.battery_system_weight),
             intelligent_config_weight=wc.intelligent_config_weight,
-            intelligent_config_diff=wc.intelligent_config_weight - base_wc.intelligent_config_weight,
+            intelligent_config_diff=0 if is_base else wc.intelligent_config_weight - base_wc.intelligent_config_weight,
+            intelligent_config_ratio=calc_ratio(wc.intelligent_config_weight),
             body_chassis_reinforce_weight=wc.body_chassis_reinforce_weight,
-            body_chassis_reinforce_diff=wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
+            body_chassis_reinforce_diff=0 if is_base else wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
+            body_chassis_reinforce_ratio=calc_ratio(wc.body_chassis_reinforce_weight),
             sound_insulation_weight=wc.sound_insulation_weight,
-            sound_insulation_diff=wc.sound_insulation_weight - base_wc.sound_insulation_weight,
+            sound_insulation_diff=0 if is_base else wc.sound_insulation_weight - base_wc.sound_insulation_weight,
+            sound_insulation_ratio=calc_ratio(wc.sound_insulation_weight),
             suspension_brake_weight=wc.suspension_brake_weight,
-            suspension_brake_diff=wc.suspension_brake_weight - base_wc.suspension_brake_weight,
+            suspension_brake_diff=0 if is_base else wc.suspension_brake_weight - base_wc.suspension_brake_weight,
+            suspension_brake_ratio=calc_ratio(wc.suspension_brake_weight),
             interior_comfort_weight=wc.interior_comfort_weight,
-            interior_comfort_diff=wc.interior_comfort_weight - base_wc.interior_comfort_weight,
+            interior_comfort_diff=0 if is_base else wc.interior_comfort_weight - base_wc.interior_comfort_weight,
+            interior_comfort_ratio=calc_ratio(wc.interior_comfort_weight),
             other_weight=wc.other_weight,
-            other_diff=wc.other_weight - base_wc.other_weight
+            other_diff=0 if is_base else wc.other_weight - base_wc.other_weight,
+            other_ratio=calc_ratio(wc.other_weight)
         )
 
-    fuel_item = create_comparison_item(fuel_vehicle, fuel_wc, fuel_vehicle, fuel_wc, True)
-    ev_item = create_comparison_item(ev_vehicle, ev_wc, fuel_vehicle, fuel_wc, False)
+    vehicle1_item = create_comparison_item(base_vehicle, base_wc, base_vehicle, base_wc, True)
+    vehicle2_item = create_comparison_item(compare_vehicle, compare_wc, base_vehicle, base_wc, False)
 
     weight_diff_summary = {
-        "动力系统差": ev_wc.powertrain_weight - fuel_wc.powertrain_weight,
-        "动力电池差": ev_wc.battery_system_weight - fuel_wc.battery_system_weight,
-        "智能化配置差": ev_wc.intelligent_config_weight - fuel_wc.intelligent_config_weight,
-        "车身底盘强化差": ev_wc.body_chassis_reinforce_weight - fuel_wc.body_chassis_reinforce_weight,
-        "隔音舒适件差": ev_wc.sound_insulation_weight - fuel_wc.sound_insulation_weight,
-        "悬挂制动差": ev_wc.suspension_brake_weight - fuel_wc.suspension_brake_weight,
-        "内饰舒适差": ev_wc.interior_comfort_weight - fuel_wc.interior_comfort_weight,
-        "其他差": ev_wc.other_weight - fuel_wc.other_weight,
+        "动力系统差": compare_wc.powertrain_weight - base_wc.powertrain_weight,
+        "动力电池差": compare_wc.battery_system_weight - base_wc.battery_system_weight,
+        "智能化配置差": compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight,
+        "车身底盘强化差": compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
+        "隔音舒适件差": compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight,
+        "悬挂制动差": compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight,
+        "内饰舒适差": compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight,
+        "其他差": compare_wc.other_weight - base_wc.other_weight,
     }
 
     diff_items = [
-        ("动力电池系统", ev_wc.battery_system_weight - fuel_wc.battery_system_weight),
-        ("动力系统", ev_wc.powertrain_weight - fuel_wc.powertrain_weight),
-        ("智能化配置", ev_wc.intelligent_config_weight - fuel_wc.intelligent_config_weight),
-        ("车身与底盘强化", ev_wc.body_chassis_reinforce_weight - fuel_wc.body_chassis_reinforce_weight),
-        ("隔音舒适件", ev_wc.sound_insulation_weight - fuel_wc.sound_insulation_weight),
-        ("悬挂与制动系统", ev_wc.suspension_brake_weight - fuel_wc.suspension_brake_weight),
-        ("内饰舒适性配置", ev_wc.interior_comfort_weight - fuel_wc.interior_comfort_weight),
-        ("其他", ev_wc.other_weight - fuel_wc.other_weight),
+        ("动力电池系统", compare_wc.battery_system_weight - base_wc.battery_system_weight),
+        ("动力系统", compare_wc.powertrain_weight - base_wc.powertrain_weight),
+        ("智能化配置", compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight),
+        ("车身与底盘强化", compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight),
+        ("隔音舒适件", compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight),
+        ("悬挂与制动系统", compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight),
+        ("内饰舒适性配置", compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight),
+        ("其他", compare_wc.other_weight - base_wc.other_weight),
     ]
     diff_items.sort(key=lambda x: abs(x[1]), reverse=True)
     biggest_diff_item, biggest_diff_value = diff_items[0]
 
+    comparison_type = f"{base_vehicle.power_type.value}_vs_{compare_vehicle.power_type.value}"
+
     return schemas.VehicleComparisonResponse(
-        fuel_version=fuel_item,
-        ev_version=ev_item,
+        vehicle1=vehicle1_item,
+        vehicle2=vehicle2_item,
         weight_diff_summary=weight_diff_summary,
         biggest_diff_item=biggest_diff_item,
-        biggest_diff_value=biggest_diff_value
+        biggest_diff_value=biggest_diff_value,
+        comparison_type=comparison_type,
+        base_vehicle_is_vehicle1=True
     )
 
 
