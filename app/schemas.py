@@ -176,3 +176,97 @@ class CategoryStatsResponse(BaseModel):
     by_category: List[CategoryStatsItem]
     overall_avg_battery_ratio: float
     overall_avg_intelligent_ratio: float
+
+
+class YearlyWeightItem(BaseModel):
+    model_year: int
+    curb_weight: float
+    battery_system_weight: float
+    battery_system_ratio: float
+    intelligent_config_weight: float
+    intelligent_config_ratio: float
+    body_chassis_reinforce_weight: float
+    body_chassis_reinforce_ratio: float
+    powertrain_weight: float
+    powertrain_ratio: float
+    interior_comfort_weight: float
+    interior_comfort_ratio: float
+    suspension_brake_weight: float
+    suspension_brake_ratio: float
+    sound_insulation_weight: float
+    sound_insulation_ratio: float
+    other_weight: float
+    other_ratio: float
+
+
+class YearlyChangeItem(BaseModel):
+    model_year: int
+    curb_weight_change: float
+    battery_system_weight_change: float
+    intelligent_config_weight_change: float
+    body_chassis_reinforce_weight_change: float
+    powertrain_weight_change: float
+    interior_comfort_weight_change: float
+    suspension_brake_weight_change: float
+    sound_insulation_weight_change: float
+    other_weight_change: float
+
+
+class ModelYearEvolutionResponse(BaseModel):
+    brand: str
+    model: str
+    total_years: int
+    year_range: str
+    yearly_data: List[YearlyWeightItem]
+    yearly_changes: List[YearlyChangeItem]
+    total_curb_weight_change: float
+    total_battery_system_change: float
+    total_intelligent_config_change: float
+    total_body_chassis_reinforce_change: float
+    total_powertrain_change: float
+    biggest_weight_gain_contributor: str
+    biggest_weight_gain_value: float
+    analysis_summary: str
+
+
+class WeightGainContributionItem(BaseModel):
+    component: str
+    weight_diff: float
+    contribution_percent: float
+    description: str
+
+
+class WeightGainAttributionResponse(BaseModel):
+    target_vehicle: Dict[str, str]
+    baseline_vehicle: Dict[str, str]
+    total_weight_diff: float
+    contributions: List[WeightGainContributionItem]
+    top_contributor: str
+    top_contributor_weight: float
+    top_contributor_percent: float
+    analysis_summary: str
+    weight_diff_breakdown: Dict[str, float]
+
+
+class ComponentRankingItem(BaseModel):
+    rank: int
+    brand: str
+    model: str
+    model_year: int
+    category: VehicleCategory
+    power_type: PowerType
+    component_weight: float
+    component_ratio: float
+    curb_weight: float
+    description: Optional[str] = None
+
+
+class ComponentRankingResponse(BaseModel):
+    component_name: str
+    component_key: str
+    total_vehicles: int
+    ranking: List[ComponentRankingItem]
+    max_weight: float
+    min_weight: float
+    avg_weight: float
+    median_weight: float
