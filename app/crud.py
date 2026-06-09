@@ -1,67 +1,14 @@
-from typing import List, Optional, Dict, Tuple
+from typing import List, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 
 from app import models, schemas
 from app.models import PowerType, VehicleCategory
-
-
-WEIGHT_COMPONENT_NAMES = {
-    "powertrain_weight": "动力系统",
-    "battery_system_weight": "动力电池系统",
-    "intelligent_config_weight": "智能化配置",
-    "body_chassis_reinforce_weight": "车身与底盘强化",
-    "sound_insulation_weight": "隔音舒适件",
-    "suspension_brake_weight": "悬挂与制动系统",
-    "interior_comfort_weight": "内饰舒适性配置",
-    "other_weight": "其他",
-}
-
-
-def calculate_weight_ratios(
-    weight_component: models.WeightComponent,
-    curb_weight: float
-) -> Dict[str, float]:
-    ratios = {}
-    for field, _ in WEIGHT_COMPONENT_NAMES.items():
-        value = getattr(weight_component, field, 0)
-        ratios[field.replace("_weight", "_ratio")] = round(value / curb_weight * 100, 2) if curb_weight > 0 else 0
-
-    ratios["intelligent_adas_ratio"] = round(weight_component.intelligent_adas_weight / curb_weight * 100, 2) if curb_weight > 0 else 0
-    ratios["intelligent_cockpit_ratio"] = round(weight_component.intelligent_cockpit_weight / curb_weight * 100, 2) if curb_weight > 0 else 0
-    ratios["intelligent_sensor_ratio"] = round(weight_component.intelligent_sensor_weight / curb_weight * 100, 2) if curb_weight > 0 else 0
-    ratios["intelligent_connectivity_ratio"] = round(weight_component.intelligent_connectivity_weight / curb_weight * 100, 2) if curb_weight > 0 else 0
-
-    return ratios
-
-
-def find_main_weight_contributor(
-    weight_component: models.WeightComponent,
-    curb_weight: float
-) -> Tuple[str, float, float]:
-    contributors = []
-    for field, name in WEIGHT_COMPONENT_NAMES.items():
-        value = getattr(weight_component, field, 0)
-        contributors.append((name, value, round(value / curb_weight * 100, 2) if curb_weight > 0 else 0))
-
-    contributors.sort(key=lambda x: x[1], reverse=True)
-    return contributors[0]
-
-
-def convert_weight_with_ratio(
-    vehicle: models.Vehicle,
-    weight_component: models.WeightComponent
-) -> schemas.WeightComponentWithRatio:
-    ratios = calculate_weight_ratios(weight_component, vehicle.curb_weight)
-    main_name, main_value, main_ratio = find_main_weight_contributor(weight_component, vehicle.curb_weight)
-
-    return schemas.WeightComponentWithRatio(
-        **{c.name: getattr(weight_component, c.name) for c in weight_component.__table__.columns},
-        **ratios,
-        main_weight_contributor=main_name,
-        main_weight_contributor_value=main_value,
-        main_weight_contributor_ratio=main_ratio
-    )
+from app.calculations import (
+    WEIGHT_COMPONENT_NAMES,
+    calc_weight_ratios,
+    find_main_weight_contributor,
+    convert_weight_with_ratio
+)
 
 
 def create_vehicle(db: Session, vehicle_in: schemas.VehicleCreate) -> models.Vehicle:

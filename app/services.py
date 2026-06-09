@@ -4,7 +4,17 @@ from sqlalchemy import func
 
 from app import models, schemas, crud
 from app.models import PowerType, VehicleCategory
-from app.crud import WEIGHT_COMPONENT_NAMES, convert_weight_with_ratio, find_main_weight_contributor
+from app.calculations import (
+    WEIGHT_COMPONENT_NAMES,
+    WEIGHT_COMPONENT_DETAILS,
+    calc_ratio,
+    find_main_weight_contributor,
+    create_comparison_item,
+    build_weight_diff_summary,
+    find_biggest_diff_item,
+    calc_weight_gain_contribution,
+    calc_avg_ratio_for_vehicles
+)
 
 
 def get_vehicle_list_with_summary(
@@ -34,9 +44,9 @@ def get_vehicle_list_with_summary(
             main_name, _, main_ratio = find_main_weight_contributor(
                 vehicle.weight_component, vehicle.curb_weight
             )
-            battery_ratio = round(
-                vehicle.weight_component.battery_system_weight / vehicle.curb_weight * 100, 2
-            ) if vehicle.curb_weight > 0 else 0
+            battery_ratio = calc_ratio(
+                vehicle.weight_component.battery_system_weight, vehicle.curb_weight
+            )
 
             item.battery_ratio = battery_ratio
             item.main_contributor = main_name
@@ -54,6 +64,31 @@ def get_vehicle_list_with_summary(
         result.sort(key=lambda x: x.curb_weight)
 
     return result
+
+
+def _build_comparison_response(
+    base_vehicle: models.Vehicle,
+    compare_vehicle: models.Vehicle,
+    base_wc: models.WeightComponent,
+    compare_wc: models.WeightComponent
+) -> schemas.VehicleComparisonResponse:
+    vehicle1_item = create_comparison_item(base_vehicle, base_wc, base_vehicle, base_wc, True)
+    vehicle2_item = create_comparison_item(compare_vehicle, compare_wc, base_vehicle, base_wc, False)
+
+    weight_diff_summary = build_weight_diff_summary(base_wc, compare_wc)
+    biggest_diff_item, biggest_diff_value = find_biggest_diff_item(base_wc, compare_wc)
+
+    comparison_type = f"{base_vehicle.power_type.value}_vs_{compare_vehicle.power_type.value}"
+
+    return schemas.VehicleComparisonResponse(
+        vehicle1=vehicle1_item,
+        vehicle2=vehicle2_item,
+        weight_diff_summary=weight_diff_summary,
+        biggest_diff_item=biggest_diff_item,
+        biggest_diff_value=biggest_diff_value,
+        comparison_type=comparison_type,
+        base_vehicle_is_vehicle1=True
+    )
 
 
 def compare_fuel_ev_by_brand_model(
@@ -74,93 +109,9 @@ def compare_fuel_ev_by_brand_model(
     fuel_vehicle = fuel_vehicles[0]
     ev_vehicle = ev_vehicles[0]
 
-    fuel_wc = fuel_vehicle.weight_component
-    ev_wc = ev_vehicle.weight_component
-
-    base_vehicle = fuel_vehicle
-    compare_vehicle = ev_vehicle
-    base_wc = fuel_wc
-    compare_wc = ev_wc
-
-    def create_comparison_item(
-        vehicle: models.Vehicle,
-        wc: models.WeightComponent,
-        base_vehicle: models.Vehicle,
-        base_wc: models.WeightComponent,
-        is_base: bool
-    ) -> schemas.VehicleComparisonItem:
-        def calc_ratio(weight: float) -> float:
-            return round(weight / vehicle.curb_weight * 100, 2) if vehicle.curb_weight > 0 else 0
-
-        return schemas.VehicleComparisonItem(
-            name=f"{vehicle.brand} {vehicle.model}",
-            power_type=vehicle.power_type,
-            curb_weight=vehicle.curb_weight,
-            weight_diff=0 if is_base else vehicle.curb_weight - base_vehicle.curb_weight,
-
-            powertrain_weight=wc.powertrain_weight,
-            powertrain_diff=0 if is_base else wc.powertrain_weight - base_wc.powertrain_weight,
-            powertrain_ratio=calc_ratio(wc.powertrain_weight),
-            battery_system_weight=wc.battery_system_weight,
-            battery_system_diff=0 if is_base else wc.battery_system_weight - base_wc.battery_system_weight,
-            battery_system_ratio=calc_ratio(wc.battery_system_weight),
-            intelligent_config_weight=wc.intelligent_config_weight,
-            intelligent_config_diff=0 if is_base else wc.intelligent_config_weight - base_wc.intelligent_config_weight,
-            intelligent_config_ratio=calc_ratio(wc.intelligent_config_weight),
-            body_chassis_reinforce_weight=wc.body_chassis_reinforce_weight,
-            body_chassis_reinforce_diff=0 if is_base else wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
-            body_chassis_reinforce_ratio=calc_ratio(wc.body_chassis_reinforce_weight),
-            sound_insulation_weight=wc.sound_insulation_weight,
-            sound_insulation_diff=0 if is_base else wc.sound_insulation_weight - base_wc.sound_insulation_weight,
-            sound_insulation_ratio=calc_ratio(wc.sound_insulation_weight),
-            suspension_brake_weight=wc.suspension_brake_weight,
-            suspension_brake_diff=0 if is_base else wc.suspension_brake_weight - base_wc.suspension_brake_weight,
-            suspension_brake_ratio=calc_ratio(wc.suspension_brake_weight),
-            interior_comfort_weight=wc.interior_comfort_weight,
-            interior_comfort_diff=0 if is_base else wc.interior_comfort_weight - base_wc.interior_comfort_weight,
-            interior_comfort_ratio=calc_ratio(wc.interior_comfort_weight),
-            other_weight=wc.other_weight,
-            other_diff=0 if is_base else wc.other_weight - base_wc.other_weight,
-            other_ratio=calc_ratio(wc.other_weight)
-        )
-
-    vehicle1_item = create_comparison_item(base_vehicle, base_wc, base_vehicle, base_wc, True)
-    vehicle2_item = create_comparison_item(compare_vehicle, compare_wc, base_vehicle, base_wc, False)
-
-    weight_diff_summary = {
-        "动力系统差": compare_wc.powertrain_weight - base_wc.powertrain_weight,
-        "动力电池差": compare_wc.battery_system_weight - base_wc.battery_system_weight,
-        "智能化配置差": compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight,
-        "车身底盘强化差": compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
-        "隔音舒适件差": compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight,
-        "悬挂制动差": compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight,
-        "内饰舒适差": compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight,
-        "其他差": compare_wc.other_weight - base_wc.other_weight,
-    }
-
-    diff_items = [
-        ("动力电池系统", compare_wc.battery_system_weight - base_wc.battery_system_weight),
-        ("动力系统", compare_wc.powertrain_weight - base_wc.powertrain_weight),
-        ("智能化配置", compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight),
-        ("车身与底盘强化", compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight),
-        ("隔音舒适件", compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight),
-        ("悬挂与制动系统", compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight),
-        ("内饰舒适性配置", compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight),
-        ("其他", compare_wc.other_weight - base_wc.other_weight),
-    ]
-    diff_items.sort(key=lambda x: abs(x[1]), reverse=True)
-    biggest_diff_item, biggest_diff_value = diff_items[0]
-
-    comparison_type = f"{base_vehicle.power_type.value}_vs_{compare_vehicle.power_type.value}"
-
-    return schemas.VehicleComparisonResponse(
-        vehicle1=vehicle1_item,
-        vehicle2=vehicle2_item,
-        weight_diff_summary=weight_diff_summary,
-        biggest_diff_item=biggest_diff_item,
-        biggest_diff_value=biggest_diff_value,
-        comparison_type=comparison_type,
-        base_vehicle_is_vehicle1=True
+    return _build_comparison_response(
+        fuel_vehicle, ev_vehicle,
+        fuel_vehicle.weight_component, ev_vehicle.weight_component
     )
 
 
@@ -177,90 +128,9 @@ def compare_vehicles_by_ids(
     if not vehicle1.weight_component or not vehicle2.weight_component:
         return None
 
-    base_vehicle = vehicle1
-    compare_vehicle = vehicle2
-    base_wc = base_vehicle.weight_component
-    compare_wc = compare_vehicle.weight_component
-
-    def create_comparison_item(
-        vehicle: models.Vehicle,
-        wc: models.WeightComponent,
-        base_vehicle: models.Vehicle,
-        base_wc: models.WeightComponent,
-        is_base: bool
-    ) -> schemas.VehicleComparisonItem:
-        def calc_ratio(weight: float) -> float:
-            return round(weight / vehicle.curb_weight * 100, 2) if vehicle.curb_weight > 0 else 0
-
-        return schemas.VehicleComparisonItem(
-            name=f"{vehicle.brand} {vehicle.model}",
-            power_type=vehicle.power_type,
-            curb_weight=vehicle.curb_weight,
-            weight_diff=0 if is_base else vehicle.curb_weight - base_vehicle.curb_weight,
-
-            powertrain_weight=wc.powertrain_weight,
-            powertrain_diff=0 if is_base else wc.powertrain_weight - base_wc.powertrain_weight,
-            powertrain_ratio=calc_ratio(wc.powertrain_weight),
-            battery_system_weight=wc.battery_system_weight,
-            battery_system_diff=0 if is_base else wc.battery_system_weight - base_wc.battery_system_weight,
-            battery_system_ratio=calc_ratio(wc.battery_system_weight),
-            intelligent_config_weight=wc.intelligent_config_weight,
-            intelligent_config_diff=0 if is_base else wc.intelligent_config_weight - base_wc.intelligent_config_weight,
-            intelligent_config_ratio=calc_ratio(wc.intelligent_config_weight),
-            body_chassis_reinforce_weight=wc.body_chassis_reinforce_weight,
-            body_chassis_reinforce_diff=0 if is_base else wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
-            body_chassis_reinforce_ratio=calc_ratio(wc.body_chassis_reinforce_weight),
-            sound_insulation_weight=wc.sound_insulation_weight,
-            sound_insulation_diff=0 if is_base else wc.sound_insulation_weight - base_wc.sound_insulation_weight,
-            sound_insulation_ratio=calc_ratio(wc.sound_insulation_weight),
-            suspension_brake_weight=wc.suspension_brake_weight,
-            suspension_brake_diff=0 if is_base else wc.suspension_brake_weight - base_wc.suspension_brake_weight,
-            suspension_brake_ratio=calc_ratio(wc.suspension_brake_weight),
-            interior_comfort_weight=wc.interior_comfort_weight,
-            interior_comfort_diff=0 if is_base else wc.interior_comfort_weight - base_wc.interior_comfort_weight,
-            interior_comfort_ratio=calc_ratio(wc.interior_comfort_weight),
-            other_weight=wc.other_weight,
-            other_diff=0 if is_base else wc.other_weight - base_wc.other_weight,
-            other_ratio=calc_ratio(wc.other_weight)
-        )
-
-    vehicle1_item = create_comparison_item(base_vehicle, base_wc, base_vehicle, base_wc, True)
-    vehicle2_item = create_comparison_item(compare_vehicle, compare_wc, base_vehicle, base_wc, False)
-
-    weight_diff_summary = {
-        "动力系统差": compare_wc.powertrain_weight - base_wc.powertrain_weight,
-        "动力电池差": compare_wc.battery_system_weight - base_wc.battery_system_weight,
-        "智能化配置差": compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight,
-        "车身底盘强化差": compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight,
-        "隔音舒适件差": compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight,
-        "悬挂制动差": compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight,
-        "内饰舒适差": compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight,
-        "其他差": compare_wc.other_weight - base_wc.other_weight,
-    }
-
-    diff_items = [
-        ("动力电池系统", compare_wc.battery_system_weight - base_wc.battery_system_weight),
-        ("动力系统", compare_wc.powertrain_weight - base_wc.powertrain_weight),
-        ("智能化配置", compare_wc.intelligent_config_weight - base_wc.intelligent_config_weight),
-        ("车身与底盘强化", compare_wc.body_chassis_reinforce_weight - base_wc.body_chassis_reinforce_weight),
-        ("隔音舒适件", compare_wc.sound_insulation_weight - base_wc.sound_insulation_weight),
-        ("悬挂与制动系统", compare_wc.suspension_brake_weight - base_wc.suspension_brake_weight),
-        ("内饰舒适性配置", compare_wc.interior_comfort_weight - base_wc.interior_comfort_weight),
-        ("其他", compare_wc.other_weight - base_wc.other_weight),
-    ]
-    diff_items.sort(key=lambda x: abs(x[1]), reverse=True)
-    biggest_diff_item, biggest_diff_value = diff_items[0]
-
-    comparison_type = f"{base_vehicle.power_type.value}_vs_{compare_vehicle.power_type.value}"
-
-    return schemas.VehicleComparisonResponse(
-        vehicle1=vehicle1_item,
-        vehicle2=vehicle2_item,
-        weight_diff_summary=weight_diff_summary,
-        biggest_diff_item=biggest_diff_item,
-        biggest_diff_value=biggest_diff_value,
-        comparison_type=comparison_type,
-        base_vehicle_is_vehicle1=True
+    return _build_comparison_response(
+        vehicle1, vehicle2,
+        vehicle1.weight_component, vehicle2.weight_component
     )
 
 
@@ -280,18 +150,8 @@ def get_category_statistics(db: Session) -> schemas.CategoryStatsResponse:
 
     ev_vehicles = [v for v in all_ev_vehicles if v.weight_component is not None]
 
-    overall_battery_ratio_sum = 0
-    overall_intelligent_ratio_sum = 0
-    ev_count = 0
-
-    for v in ev_vehicles:
-        if v.curb_weight > 0:
-            overall_battery_ratio_sum += v.weight_component.battery_system_weight / v.curb_weight * 100
-            overall_intelligent_ratio_sum += v.weight_component.intelligent_config_weight / v.curb_weight * 100
-            ev_count += 1
-
-    overall_avg_battery_ratio = round(overall_battery_ratio_sum / ev_count, 2) if ev_count > 0 else 0
-    overall_avg_intelligent_ratio = round(overall_intelligent_ratio_sum / ev_count, 2) if ev_count > 0 else 0
+    overall_avg_battery_ratio = calc_avg_ratio_for_vehicles(ev_vehicles, "battery_system_weight")
+    overall_avg_intelligent_ratio = calc_avg_ratio_for_vehicles(ev_vehicles, "intelligent_config_weight")
 
     category_results = []
     for category in VehicleCategory:
@@ -308,29 +168,15 @@ def get_category_statistics(db: Session) -> schemas.CategoryStatsResponse:
         total_curb_weight = sum(v.curb_weight for v in cat_vehicles)
         avg_curb_weight = round(total_curb_weight / cat_count, 1)
 
-        battery_ratios = []
-        intelligent_ratios = []
-        body_ratios = []
-        sound_ratios = []
-        powertrain_ratios = []
-
-        for v in cat_vehicles:
-            if v.curb_weight > 0:
-                battery_ratios.append(v.weight_component.battery_system_weight / v.curb_weight * 100)
-                intelligent_ratios.append(v.weight_component.intelligent_config_weight / v.curb_weight * 100)
-                body_ratios.append(v.weight_component.body_chassis_reinforce_weight / v.curb_weight * 100)
-                sound_ratios.append(v.weight_component.sound_insulation_weight / v.curb_weight * 100)
-                powertrain_ratios.append(v.weight_component.powertrain_weight / v.curb_weight * 100)
-
         category_results.append(schemas.CategoryStatsItem(
             category=category,
             vehicle_count=cat_count,
             avg_curb_weight=avg_curb_weight,
-            avg_battery_system_ratio=round(sum(battery_ratios) / len(battery_ratios), 2) if battery_ratios else 0,
-            avg_intelligent_config_ratio=round(sum(intelligent_ratios) / len(intelligent_ratios), 2) if intelligent_ratios else 0,
-            avg_body_chassis_reinforce_ratio=round(sum(body_ratios) / len(body_ratios), 2) if body_ratios else 0,
-            avg_sound_insulation_ratio=round(sum(sound_ratios) / len(sound_ratios), 2) if sound_ratios else 0,
-            avg_powertrain_ratio=round(sum(powertrain_ratios) / len(powertrain_ratios), 2) if powertrain_ratios else 0
+            avg_battery_system_ratio=calc_avg_ratio_for_vehicles(cat_vehicles, "battery_system_weight"),
+            avg_intelligent_config_ratio=calc_avg_ratio_for_vehicles(cat_vehicles, "intelligent_config_weight"),
+            avg_body_chassis_reinforce_ratio=calc_avg_ratio_for_vehicles(cat_vehicles, "body_chassis_reinforce_weight"),
+            avg_sound_insulation_ratio=calc_avg_ratio_for_vehicles(cat_vehicles, "sound_insulation_weight"),
+            avg_powertrain_ratio=calc_avg_ratio_for_vehicles(cat_vehicles, "powertrain_weight")
         ))
 
     return schemas.CategoryStatsResponse(
@@ -357,7 +203,7 @@ def get_highest_battery_ratio_vehicle(db: Session) -> Optional[schemas.VehicleWi
 
     for v in ev_vehicles:
         if v.curb_weight > 0:
-            ratio = v.weight_component.battery_system_weight / v.curb_weight * 100
+            ratio = calc_ratio(v.weight_component.battery_system_weight, v.curb_weight)
             if ratio > max_ratio:
                 max_ratio = ratio
                 max_ratio_vehicle = v
@@ -366,42 +212,6 @@ def get_highest_battery_ratio_vehicle(db: Session) -> Optional[schemas.VehicleWi
         return crud.get_vehicle_with_weight(db, max_ratio_vehicle.id)
 
     return None
-
-
-WEIGHT_COMPONENT_DETAILS = {
-    "battery_system_weight": {
-        "name": "动力电池系统",
-        "description": "电池包、BMS、冷却系统等"
-    },
-    "intelligent_config_weight": {
-        "name": "智能化配置",
-        "description": "智能驾驶、智能座舱、传感器、网联系统等"
-    },
-    "body_chassis_reinforce_weight": {
-        "name": "车身与底盘强化",
-        "description": "车身结构加强、底盘架构、车架等"
-    },
-    "powertrain_weight": {
-        "name": "动力系统",
-        "description": "发动机/电机、变速箱、驱动系统等"
-    },
-    "interior_comfort_weight": {
-        "name": "内饰舒适性配置",
-        "description": "座椅、内饰板、氛围灯等"
-    },
-    "suspension_brake_weight": {
-        "name": "悬挂与制动系统",
-        "description": "悬挂系统、刹车系统、轮毂轮胎等"
-    },
-    "sound_insulation_weight": {
-        "name": "隔音舒适件",
-        "description": "隔音棉、密封件、降噪材料等"
-    },
-    "other_weight": {
-        "name": "其他",
-        "description": "未归类的其他部件"
-    }
-}
 
 
 def get_model_year_evolution(
@@ -420,28 +230,25 @@ def get_model_year_evolution(
     yearly_data = []
     for v in vehicles_with_weight:
         wc = v.weight_component
-        def ratio(weight: float) -> float:
-            return round(weight / v.curb_weight * 100, 2) if v.curb_weight > 0 else 0
-
         yearly_data.append(schemas.YearlyWeightItem(
             model_year=v.model_year,
             curb_weight=v.curb_weight,
             battery_system_weight=wc.battery_system_weight,
-            battery_system_ratio=ratio(wc.battery_system_weight),
+            battery_system_ratio=calc_ratio(wc.battery_system_weight, v.curb_weight),
             intelligent_config_weight=wc.intelligent_config_weight,
-            intelligent_config_ratio=ratio(wc.intelligent_config_weight),
+            intelligent_config_ratio=calc_ratio(wc.intelligent_config_weight, v.curb_weight),
             body_chassis_reinforce_weight=wc.body_chassis_reinforce_weight,
-            body_chassis_reinforce_ratio=ratio(wc.body_chassis_reinforce_weight),
+            body_chassis_reinforce_ratio=calc_ratio(wc.body_chassis_reinforce_weight, v.curb_weight),
             powertrain_weight=wc.powertrain_weight,
-            powertrain_ratio=ratio(wc.powertrain_weight),
+            powertrain_ratio=calc_ratio(wc.powertrain_weight, v.curb_weight),
             interior_comfort_weight=wc.interior_comfort_weight,
-            interior_comfort_ratio=ratio(wc.interior_comfort_weight),
+            interior_comfort_ratio=calc_ratio(wc.interior_comfort_weight, v.curb_weight),
             suspension_brake_weight=wc.suspension_brake_weight,
-            suspension_brake_ratio=ratio(wc.suspension_brake_weight),
+            suspension_brake_ratio=calc_ratio(wc.suspension_brake_weight, v.curb_weight),
             sound_insulation_weight=wc.sound_insulation_weight,
-            sound_insulation_ratio=ratio(wc.sound_insulation_weight),
+            sound_insulation_ratio=calc_ratio(wc.sound_insulation_weight, v.curb_weight),
             other_weight=wc.other_weight,
-            other_ratio=ratio(wc.other_weight)
+            other_ratio=calc_ratio(wc.other_weight, v.curb_weight)
         ))
 
     yearly_changes = []
@@ -546,20 +353,7 @@ def get_weight_gain_attribution(
 
     total_weight_diff = round(target.curb_weight - baseline.curb_weight, 1)
 
-    component_diffs = []
-    for key, details in WEIGHT_COMPONENT_DETAILS.items():
-        target_weight = getattr(target_wc, key, 0)
-        baseline_weight = getattr(baseline_wc, key, 0)
-        diff = round(target_weight - baseline_weight, 1)
-        contribution_pct = round(diff / total_weight_diff * 100, 1) if total_weight_diff > 0 else 0
-        component_diffs.append((
-            details["name"],
-            diff,
-            contribution_pct,
-            details["description"]
-        ))
-
-    component_diffs.sort(key=lambda x: x[1], reverse=True)
+    component_diffs = calc_weight_gain_contribution(target_wc, baseline_wc, total_weight_diff)
 
     contributions = [
         schemas.WeightGainContributionItem(
@@ -649,7 +443,7 @@ def get_component_ranking(
     ranked_vehicles = []
     for v in vehicles_with_weight:
         component_weight = getattr(v.weight_component, component_key, 0)
-        component_ratio = round(component_weight / v.curb_weight * 100, 2) if v.curb_weight > 0 else 0
+        component_ratio = calc_ratio(component_weight, v.curb_weight)
         ranked_vehicles.append((v, component_weight, component_ratio))
 
     ranked_vehicles.sort(key=lambda x: x[1], reverse=True)
